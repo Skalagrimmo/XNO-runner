@@ -47,3 +47,19 @@ BIT_CHASM is a full-width traversal hazard. The first action press anchors a tem
 The runner-owned 5×7 vector HUD is rendered on desktop and Android without platform fonts or image assets. It shows distance, score, lane, the next hazard and its distance, plus ANCHOR/BLINK prompts and the live plate countdown.
 
 On application exit, the app writes a deterministic `last-run.xnr` trace to the SDL preference directory. It contains the starting seed, config, fixed-step input events, and one-second state-hash checkpoints. The debug package can expose this file through `run-as`; see the root README for the ADB extraction command.
+
+## Test reward mode (Android)
+
+Main menu: PLAY OFFLINE always works without a network. XNO WALLET opens a native
+Android dialog with a local public address field, test server origin, and zero-XNO
+balance. Only address syntax is checked; no checksum or payout is implemented.
+PREPARE TEST RUN requests an expiring challenge asynchronously. Close the wallet
+and choose TEST RUN to consume it. A completed run is automatically submitted
+once; reopen the wallet to see the server-derived score or retry. Pending traces
+and challenge state are in memory only; address and server origin persist locally.
+Restart or Main Menu abandons an unfinished test; restart starts offline.
+No address is transmitted. No real funds or Nano transactions are involved.
+
+Run the test service on the same phone (Termux) at http://127.0.0.1:8765 using
+the commands in server/README.md. Other hosts require HTTPS. Cleartext is
+permitted only for the loopback IP. Do not expose the prototype publicly.

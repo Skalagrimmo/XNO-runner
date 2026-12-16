@@ -323,6 +323,8 @@ public:
         }
         if (touch.menu == RunnerMenu::none) {
             add_game_hud();
+            if (touch.test_run) add_centered_screen_text("TEST RUN", 0.5F, 0.97F, 0.006F,
+                Color{1.0F, 0.55F, 0.12F});
             if (touch.visible) add_touch_hud(touch);
         } else {
             add_menu(touch.menu);

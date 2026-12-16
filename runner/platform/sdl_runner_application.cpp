@@ -1,4 +1,5 @@
 #include "sdl_runner_application.hpp"
+#include "runner/platform/android_reward_bridge.hpp"
 
 #include "pd/core/game.hpp"
 #include "pd/renderer/opengl_renderer.hpp"
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <sstream>
 
 namespace xno::runner::platform {
 namespace {
@@ -213,6 +215,7 @@ int SdlRunnerApplication::run() {
     TouchState touch{};
     bool running = true;
     bool start_pending = false;
+    bool test_run = false;
     RunnerMenu menu = RunnerMenu::main;
     int pending_lane_delta = 0;
     double accumulator = 0.0;
@@ -229,8 +232,9 @@ int SdlRunnerApplication::run() {
     };
     const auto save_replay = [&]() {
         if (replay_recorder.replay().frame_count == 0U) return;
-        replay_recorder.finish(game);
-        if (replay_recorder.replay().frame_count > 0U) {
+        auto snapshot = replay_recorder;
+        snapshot.finish(game);
+        if (snapshot.replay().frame_count > 0U) {
             char* preference_path = SDL_GetPrefPath("Skalagrimmo", "XNO-Runner");
             if (preference_path != nullptr) {
                 const std::u8string preference_path_utf8(
@@ -241,7 +245,7 @@ int SdlRunnerApplication::run() {
                 std::ofstream replay_file(replay_path, std::ios::out | std::ios::trunc);
                 std::string replay_error;
                 if (replay_file &&
-                    write_runner_replay(replay_file, replay_recorder.replay(), &replay_error)) {
+                    write_runner_replay(replay_file, snapshot.replay(), &replay_error)) {
                     const std::string replay_path_log =
                         std::string(preference_path) + "last-run.xnr";
                     SDL_Log("Replay trace saved: %s", replay_path_log.c_str());
@@ -265,21 +269,36 @@ int SdlRunnerApplication::run() {
         const bool pending_start = start_pending;
         clear_input();
         switch (action) {
+            case MenuAction::wallet:
+                reward_wallet();
+                break;
+            case MenuAction::test_run:
             case MenuAction::play:
-            case MenuAction::restart:
+            case MenuAction::restart: {
+                std::uint64_t seed = kRunSeed;
+                if (action == MenuAction::test_run) {
+                    seed = reward_seed();
+                    if (!seed) { reward_wallet(); break; }
+                } else {
+                    if (test_run) reward_abandon();
+                }
                 save_replay();
-                game.reset(kRunSeed);
+                test_run = action == MenuAction::test_run;
+                game.reset(seed);
                 replay_recorder = RunnerReplayRecorder(
-                    kRunSeed, game.config(), static_cast<float>(kFixedStep));
+                    seed, game.config(), static_cast<float>(kFixedStep));
                 menu = RunnerMenu::none;
                 start_pending = true;
                 previous_time = Clock::now();
                 break;
+            }
             case MenuAction::resume:
                 start_pending = pending_start;
                 menu = RunnerMenu::none;
                 break;
             case MenuAction::main:
+                if (test_run) reward_abandon();
+                test_run = false;
                 menu = RunnerMenu::main;
                 break;
             case MenuAction::exit:
@@ -440,6 +459,14 @@ int SdlRunnerApplication::run() {
             }
             if (game.state().status == RunStatus::crashed && menu == RunnerMenu::none) {
                 menu = RunnerMenu::game_over;
+                if (test_run) {
+                    auto snapshot = replay_recorder;
+                    snapshot.finish(game);
+                    std::ostringstream trace;
+                    if (write_runner_replay(trace, snapshot.replay())) reward_submit(trace.str());
+                    else reward_abandon();
+                    test_run = false;
+                }
                 clear_input();
                 break;
             }
@@ -461,6 +488,7 @@ int SdlRunnerApplication::run() {
 
         RunnerTouchOverlay hazard_touch{};
         hazard_touch.menu = menu;
+        hazard_touch.test_run = test_run;
         hazard_touch.visible = touch_hud.visible && menu == RunnerMenu::none;
         hazard_touch.move_x = touch_hud.move_x;
         hazard_touch.move_y = touch_hud.move_y;
@@ -522,6 +550,7 @@ int SdlRunnerApplication::run() {
         }
     }
 
+    if (test_run) reward_abandon();
     save_replay();
 
     hazard_renderer.shutdown();
