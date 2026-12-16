@@ -47,7 +47,8 @@
 ## M3 — Reward-service prototype (test environment only)
 
 - [x] Specify and implement a local test-only run-submission API and strict native verification.
-- [ ] Validate ARM64 Android traces on the server; add challenge fetching and replay submission to the APK.
+- [x] Implement Android challenge fetching, test wallet and replay submission.
+- [ ] Validate actual ARM64 Android traces on the server and test network failures.
 - [ ] Implement a reward ledger and duplicate-submission protection.
 - [ ] Add an explicit test-mode toggle and test payouts.
 - [ ] Keep all signing keys outside the APK.
