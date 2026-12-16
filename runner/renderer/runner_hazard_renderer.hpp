@@ -1,12 +1,14 @@
 #pragma once
 
 #include "runner/core/runner_game.hpp"
+#include "runner/platform/runner_menu.hpp"
 
 #include <memory>
 
 namespace xno::runner::platform {
 
 struct RunnerTouchOverlay {
+    RunnerMenu menu = RunnerMenu::none;
     bool visible = false;
     float move_x = 0.0F;
     float move_y = 0.0F;

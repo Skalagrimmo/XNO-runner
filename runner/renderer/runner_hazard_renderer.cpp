@@ -321,8 +321,12 @@ public:
                 }
             }
         }
-        add_game_hud();
-        if (touch.visible) add_touch_hud(touch);
+        if (touch.menu == RunnerMenu::none) {
+            add_game_hud();
+            if (touch.visible) add_touch_hud(touch);
+        } else {
+            add_menu(touch.menu);
+        }
     }
 
 private:
@@ -533,6 +537,53 @@ private:
         const float total_width = static_cast<float>(text.size()) * cell_width * 6.0F;
         add_screen_text(text, center_x - total_width * 0.5F,
             top_y, cell_height, color);
+    }
+
+    void add_screen_rect(float left, float bottom, float right, float top,
+                         const Color& color) {
+        const auto vertex = [&color](float x, float y) {
+            return Vertex{x * 2.0F - 1.0F, y * 2.0F - 1.0F, -0.98F,
+                          color.r, color.g, color.b};
+        };
+        const auto a = vertex(left, bottom);
+        const auto b = vertex(right, bottom);
+        const auto c = vertex(right, top);
+        const auto d = vertex(left, top);
+        fill_vertices_.insert(fill_vertices_.end(), {a, b, c, a, c, d});
+    }
+
+    void add_menu(RunnerMenu menu) {
+        constexpr Color panel{0.006F, 0.024F, 0.038F};
+        constexpr Color cyan{0.20F, 0.92F, 0.98F};
+        constexpr Color amber{1.0F, 0.55F, 0.12F};
+        constexpr Color muted{0.08F, 0.48F, 0.58F};
+        add_screen_rect(0.20F, 0.08F, 0.80F, 0.92F, panel);
+        add_screen_line(0.20F, 0.08F, 0.80F, 0.08F, muted);
+        add_screen_line(0.20F, 0.92F, 0.80F, 0.92F, muted);
+        add_screen_line(0.20F, 0.08F, 0.20F, 0.92F, muted);
+        add_screen_line(0.80F, 0.08F, 0.80F, 0.92F, muted);
+        const auto title = menu == RunnerMenu::main ? "XNO RUNNER" :
+            (menu == RunnerMenu::paused ? "PAUSED" : "RUN TERMINATED");
+        add_centered_screen_text(title, 0.5F, 0.85F, 0.016F, cyan);
+        if (menu != RunnerMenu::main) {
+            char summary[64]{};
+            std::snprintf(summary, sizeof(summary), "%.1fM / SCORE %llu",
+                game_.state().distance,
+                static_cast<unsigned long long>(game_.state().score));
+            add_centered_screen_text(summary, 0.5F, 0.71F, 0.009F, amber);
+        } else {
+            add_centered_screen_text("VECTOR CORRIDOR", 0.5F, 0.70F, 0.009F, muted);
+        }
+        for (const auto& button : menu_buttons(menu)) {
+            if (button.action == MenuAction::none) continue;
+            const auto color = button.action == MenuAction::exit ? amber : cyan;
+            add_screen_line(button.left, button.bottom, button.right, button.bottom, color);
+            add_screen_line(button.right, button.bottom, button.right, button.top, color);
+            add_screen_line(button.right, button.top, button.left, button.top, color);
+            add_screen_line(button.left, button.top, button.left, button.bottom, color);
+            add_centered_screen_text(button.label, 0.5F,
+                (button.bottom + button.top) * 0.5F + 0.035F, 0.010F, color);
+        }
     }
 
     void add_game_hud() {

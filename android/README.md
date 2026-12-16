@@ -38,8 +38,9 @@ Debug application ID: com.skalagrimmo.xnorunner.dev
 
 ## Input
 
-- Desktop: SPACE starts/restarts; A/LEFT and D/RIGHT change lanes; E performs the contextual action; ESC exits.
-- Android: drag the lower-left virtual stick left/right to change lanes; tap the lower-right action ring; tap to start/restart.
+- Desktop: SPACE/ENTER selects Play, Resume or Restart; A/LEFT and D/RIGHT change lanes; E performs the contextual action; ESC pauses/resumes or backs out of menus. Menu buttons also accept mouse clicks.
+- Android: tap Play to start; drag the lower-left virtual stick left/right to change lanes; tap the lower-right action ring. System Back pauses/resumes the run; from the results screen it returns to the main menu and from the main menu it exits.
+- Pause offers Resume, Restart and Main Menu. Backgrounding the app pauses active gameplay; returning requires an explicit resume. Paused time is excluded from simulation and replay, including the chasm collapse timer. Starting a fresh run saves the previous replay and starts a new recording.
 
 BIT_CHASM is a full-width traversal hazard. The first action press anchors a temporary plate in the player's current lane and blinks onto it. A second press blinks to solid ground beyond the gap. The plate collapses after a short fixed-time window; missing the second press causes a fall. FOLD_GATE remains a lane-avoidance hazard. RASTER_SWEEPER adds a timed laser curtain that moves across the three lanes; its current lane and direction are signalled visually, and moving to either of the other two lanes avoids it. All three hazard families are rendered in the runner-owned vector pass.
 

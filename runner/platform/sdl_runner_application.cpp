@@ -132,6 +132,12 @@ pd::core::GameState make_render_state(const RunnerState& state) {
 } // namespace
 
 int SdlRunnerApplication::run() {
+    // Android Back belongs to the in-game menu, not the OS exit handler.
+#if defined(__ANDROID__)
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "SDL_Init failed: %s", SDL_GetError());
         return 1;
@@ -207,18 +213,112 @@ int SdlRunnerApplication::run() {
     TouchState touch{};
     bool running = true;
     bool start_pending = false;
-    bool restart_pending = false;
+    RunnerMenu menu = RunnerMenu::main;
     int pending_lane_delta = 0;
     double accumulator = 0.0;
     auto previous_time = Clock::now();
     auto title_time = previous_time;
+
+    const auto clear_input = [&]() {
+        keyboard = KeyboardState{};
+        reset_touch(touch);
+        pending_lane_delta = 0;
+        start_pending = false;
+        accumulator = 0.0;
+        previous_time = Clock::now();
+    };
+    const auto save_replay = [&]() {
+        if (replay_recorder.replay().frame_count == 0U) return;
+        replay_recorder.finish(game);
+        if (replay_recorder.replay().frame_count > 0U) {
+            char* preference_path = SDL_GetPrefPath("Skalagrimmo", "XNO-Runner");
+            if (preference_path != nullptr) {
+                const std::u8string preference_path_utf8(
+                    reinterpret_cast<const char8_t*>(preference_path));
+                const std::filesystem::path replay_path =
+                    std::filesystem::path(preference_path_utf8) /
+                    std::filesystem::path(u8"last-run.xnr");
+                std::ofstream replay_file(replay_path, std::ios::out | std::ios::trunc);
+                std::string replay_error;
+                if (replay_file &&
+                    write_runner_replay(replay_file, replay_recorder.replay(), &replay_error)) {
+                    const std::string replay_path_log =
+                        std::string(preference_path) + "last-run.xnr";
+                    SDL_Log("Replay trace saved: %s", replay_path_log.c_str());
+                    SDL_Log("Replay trace: %llu frames, %llu input events, %llu checkpoints",
+                        static_cast<unsigned long long>(replay_recorder.replay().frame_count),
+                        static_cast<unsigned long long>(replay_recorder.replay().events.size()),
+                        static_cast<unsigned long long>(replay_recorder.replay().checkpoints.size()));
+                } else {
+                    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not save replay trace: %s",
+                        replay_error.empty() ? "file open failed" : replay_error.c_str());
+                }
+                SDL_free(preference_path);
+            } else {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_GetPrefPath failed: %s", SDL_GetError());
+            }
+        }
+    
+    };
+    const auto select_menu = [&](MenuAction action) {
+        if (action == MenuAction::none) return;
+        const bool pending_start = start_pending;
+        clear_input();
+        switch (action) {
+            case MenuAction::play:
+            case MenuAction::restart:
+                save_replay();
+                game.reset(kRunSeed);
+                replay_recorder = RunnerReplayRecorder(
+                    kRunSeed, game.config(), static_cast<float>(kFixedStep));
+                menu = RunnerMenu::none;
+                start_pending = true;
+                previous_time = Clock::now();
+                break;
+            case MenuAction::resume:
+                start_pending = pending_start;
+                menu = RunnerMenu::none;
+                break;
+            case MenuAction::main:
+                menu = RunnerMenu::main;
+                break;
+            case MenuAction::exit:
+                running = false;
+                break;
+            default: break;
+        }
+    };
+    const auto toggle_pause = [&]() {
+        if (menu == RunnerMenu::paused) {
+            select_menu(MenuAction::resume);
+        } else if (menu == RunnerMenu::game_over) {
+            select_menu(MenuAction::main);
+        } else if (menu == RunnerMenu::main) {
+            select_menu(MenuAction::exit);
+        } else {
+            // If Play was tapped but the first simulation step has not happened,
+            // preserve that start request across pause/resume.
+            const bool pending = start_pending;
+            clear_input();
+            start_pending = pending;
+            menu = RunnerMenu::paused;
+        }
+    };
+    const auto auto_pause = [&]() {
+        if (menu == RunnerMenu::none) {
+            const bool pending = start_pending;
+            clear_input();
+            start_pending = pending;
+            menu = RunnerMenu::paused;
+        }
+    };
 
     SDL_Log("XNO Runner prototype initialized. Seed=%llu",
         static_cast<unsigned long long>(kRunSeed));
 #if defined(__ANDROID__)
     SDL_Log("Touch: drag the lower-left stick to change lanes; tap the lower-right action ring for BIT_CHASM.");
 #else
-    SDL_Log("Controls: SPACE start/restart, A/LEFT and D/RIGHT change lanes, E contextual action, ESC quit.");
+    SDL_Log("Controls: SPACE select/resume, A/LEFT and D/RIGHT change lanes, E contextual action, ESC pause/back.");
 #endif
 
     while (running) {
@@ -230,11 +330,15 @@ int SdlRunnerApplication::run() {
                     break;
                 case SDL_EVENT_KEY_DOWN:
                     if (event.key.repeat) break;
-                    if (event.key.key == SDLK_ESCAPE) {
-                        running = false;
-                    } else if (event.key.key == SDLK_SPACE) {
-                        start_pending = game.state().status == RunStatus::ready;
-                        restart_pending = game.state().status == RunStatus::crashed;
+                    if (event.key.key == SDLK_ESCAPE || event.key.key == SDLK_AC_BACK ||
+                        event.key.scancode == SDL_SCANCODE_AC_BACK) {
+                        toggle_pause();
+                    } else if (event.key.key == SDLK_SPACE || event.key.key == SDLK_RETURN) {
+                        if (menu == RunnerMenu::main) select_menu(MenuAction::play);
+                        else if (menu == RunnerMenu::paused) select_menu(MenuAction::resume);
+                        else if (menu == RunnerMenu::game_over) select_menu(MenuAction::restart);
+                    } else if (menu != RunnerMenu::none) {
+                        break;
                     } else if (event.key.key == SDLK_A || event.key.key == SDLK_LEFT) {
                         pending_lane_delta = -1;
                     } else if (event.key.key == SDLK_D || event.key.key == SDLK_RIGHT) {
@@ -253,9 +357,13 @@ int SdlRunnerApplication::run() {
                     SDL_GetWindowSize(window, &point_width, &point_height);
                     const float aspect = static_cast<float>(point_width) /
                         static_cast<float>(std::max(point_height, 1));
+                    if (menu != RunnerMenu::none) {
+                        if (event.type == SDL_EVENT_FINGER_DOWN) {
+                            select_menu(menu_hit(menu, event.tfinger.x, 1.0F - event.tfinger.y));
+                        }
+                        break;
+                    }
                     if (event.type == SDL_EVENT_FINGER_DOWN) {
-                        if (game.state().status == RunStatus::ready) start_pending = true;
-                        else if (game.state().status == RunStatus::crashed) restart_pending = true;
                         finger_down(touch, event.tfinger, aspect);
                     } else if (event.type == SDL_EVENT_FINGER_MOTION) {
                         finger_motion(touch, event.tfinger, aspect);
@@ -264,16 +372,34 @@ int SdlRunnerApplication::run() {
                     }
                     break;
                 }
+                case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                    if (menu != RunnerMenu::none && event.button.button == SDL_BUTTON_LEFT &&
+                        event.button.which != SDL_TOUCH_MOUSEID) {
+                        int w = 1, h = 1;
+                        SDL_GetWindowSize(window, &w, &h);
+                        select_menu(menu_hit(menu,
+                            event.button.x / static_cast<float>(std::max(w, 1)),
+                            1.0F - event.button.y / static_cast<float>(std::max(h, 1))));
+                    }
+                    break;
+                }
                 case SDL_EVENT_WINDOW_FOCUS_LOST:
-                    keyboard = KeyboardState{};
-                    reset_touch(touch);
+                case SDL_EVENT_WILL_ENTER_BACKGROUND:
+                case SDL_EVENT_DID_ENTER_BACKGROUND:
+                    auto_pause();
+                    break;
+                case SDL_EVENT_DID_ENTER_FOREGROUND:
+                    previous_time = Clock::now();
+                    accumulator = 0.0;
                     break;
                 default:
                     break;
             }
         }
 
-        if (touch.stick_active) {
+        if (!running) break;
+
+        if (menu == RunnerMenu::none && touch.stick_active) {
             if (touch.move_x <= -0.55F && !touch.left_latched) {
                 pending_lane_delta = -1;
                 touch.left_latched = true;
@@ -289,21 +415,34 @@ int SdlRunnerApplication::run() {
         const auto now = Clock::now();
         const double frame_delta = std::chrono::duration<double>(now - previous_time).count();
         previous_time = now;
-        accumulator += std::min(frame_delta, kMaxFrameDelta);
+        // Menu time is excluded from deterministic replay and simulation.
+        if (menu == RunnerMenu::none ||
+            (menu == RunnerMenu::game_over && game.state().crash_effect_elapsed < 1.04F)) {
+            accumulator += std::min(frame_delta, kMaxFrameDelta);
+        } else {
+            accumulator = 0.0;
+        }
 
         while (accumulator >= kFixedStep) {
             RunnerInput input{};
             input.lane_delta = pending_lane_delta;
             input.start = start_pending;
-            input.restart = restart_pending;
             input.action = keyboard.action_pending || touch.action_pending;
             replay_recorder.step(game, input);
             pending_lane_delta = 0;
             start_pending = false;
-            restart_pending = false;
             keyboard.action_pending = false;
             touch.action_pending = false;
             accumulator -= kFixedStep;
+            if (menu == RunnerMenu::game_over && game.state().crash_effect_elapsed >= 1.04F) {
+                accumulator = 0.0;
+                break;
+            }
+            if (game.state().status == RunStatus::crashed && menu == RunnerMenu::none) {
+                menu = RunnerMenu::game_over;
+                clear_input();
+                break;
+            }
         }
 
         int width = 0;
@@ -321,7 +460,8 @@ int SdlRunnerApplication::run() {
         touch_hud.move_active = touch.stick_active;
 
         RunnerTouchOverlay hazard_touch{};
-        hazard_touch.visible = touch_hud.visible;
+        hazard_touch.menu = menu;
+        hazard_touch.visible = touch_hud.visible && menu == RunnerMenu::none;
         hazard_touch.move_x = touch_hud.move_x;
         hazard_touch.move_y = touch_hud.move_y;
         hazard_touch.move_active = touch_hud.move_active;
@@ -345,7 +485,10 @@ int SdlRunnerApplication::run() {
         if (title_elapsed >= 0.25) {
             const auto& state = game.state();
             char title[192]{};
-            if (state.status == RunStatus::ready) {
+            if (menu == RunnerMenu::main || menu == RunnerMenu::paused) {
+                std::snprintf(title, sizeof(title), "XNO RUNNER // %s",
+                    menu == RunnerMenu::main ? "MAIN MENU" : "PAUSED");
+            } else if (state.status == RunStatus::ready) {
                 std::snprintf(title, sizeof(title), "XNO RUNNER // SPACE / TAP TO START // SEED %llu",
                     static_cast<unsigned long long>(game.seed()));
             } else if (state.status == RunStatus::crashed) {
@@ -379,35 +522,7 @@ int SdlRunnerApplication::run() {
         }
     }
 
-    replay_recorder.finish(game);
-    if (replay_recorder.replay().frame_count > 0U) {
-        char* preference_path = SDL_GetPrefPath("Skalagrimmo", "XNO-Runner");
-        if (preference_path != nullptr) {
-            const std::u8string preference_path_utf8(
-                reinterpret_cast<const char8_t*>(preference_path));
-            const std::filesystem::path replay_path =
-                std::filesystem::path(preference_path_utf8) /
-                std::filesystem::path(u8"last-run.xnr");
-            std::ofstream replay_file(replay_path, std::ios::out | std::ios::trunc);
-            std::string replay_error;
-            if (replay_file &&
-                write_runner_replay(replay_file, replay_recorder.replay(), &replay_error)) {
-                const std::string replay_path_log =
-                    std::string(preference_path) + "last-run.xnr";
-                SDL_Log("Replay trace saved: %s", replay_path_log.c_str());
-                SDL_Log("Replay trace: %llu frames, %llu input events, %llu checkpoints",
-                    static_cast<unsigned long long>(replay_recorder.replay().frame_count),
-                    static_cast<unsigned long long>(replay_recorder.replay().events.size()),
-                    static_cast<unsigned long long>(replay_recorder.replay().checkpoints.size()));
-            } else {
-                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not save replay trace: %s",
-                    replay_error.empty() ? "file open failed" : replay_error.c_str());
-            }
-            SDL_free(preference_path);
-        } else {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_GetPrefPath failed: %s", SDL_GetError());
-        }
-    }
+    save_replay();
 
     hazard_renderer.shutdown();
     renderer.shutdown();
