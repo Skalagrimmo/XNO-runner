@@ -40,6 +40,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\runner_smoke.exe
 
+  reward-test:
+    name: Reward validation / local test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build verifier and fixture
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -I. runner/core/runner_game.cpp runner/core/runner_replay.cpp runner/tools/reward_verify.cpp -o reward_verify
+          c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -I. runner/core/runner_game.cpp runner/core/runner_replay.cpp runner/tests/reward_fixture.cpp -o reward_fixture
+      - name: Run reward verification and duplicate tests
+        run: python3 server/test_reward_service.py ./reward_verify ./reward_fixture
+
   desktop-build:
     name: Full desktop renderer / Ubuntu
     runs-on: ubuntu-latest

@@ -206,7 +206,8 @@ bool write_runner_replay(
 bool read_runner_replay(
     std::istream& input,
     RunnerReplay& replay,
-    std::string* error) {
+    std::string* error,
+    std::uint64_t max_frames) {
     input.imbue(std::locale::classic());
 
     RunnerReplay parsed{};
@@ -252,6 +253,8 @@ bool read_runner_replay(
     std::uint64_t event_count = 0;
     if (!read_tag(input, "frames", error) ||
         !(input >> parsed.frame_count) ||
+        parsed.frame_count > max_frames ||
+        parsed.frame_count == std::numeric_limits<std::uint64_t>::max() ||
         !read_tag(input, "events", error) ||
         !(input >> event_count) ||
         event_count > parsed.frame_count) {
@@ -366,7 +369,46 @@ RunnerReplayVerification verify_runner_replay(const RunnerReplay& replay) {
         return result;
     }
 
+    result.final_state = game.state();
     result.success = true;
+    return result;
+}
+
+RunnerReplayVerification verify_reward_replay(
+    const RunnerReplay& replay, std::uint64_t expected_seed) {
+    const auto reject = [](const char* reason) {
+        RunnerReplayVerification result{};
+        result.error = reason;
+        return result;
+    };
+    if (expected_seed == 0 || replay.seed != expected_seed)
+        return reject("Challenge seed mismatch.");
+    if (replay.frame_count == 0 || replay.frame_count > kRewardMaxFrames)
+        return reject("Run length outside reward limits.");
+    if (config_values(replay.config) != config_values(RunnerConfig{}) ||
+        replay.fixed_delta_seconds != 1.0F / 60.0F)
+        return reject("Noncanonical simulation configuration.");
+    if (replay.events.empty() || replay.events.front().frame_index != 0 ||
+        !replay.events.front().input.start)
+        return reject("Run must start at frame zero.");
+    for (const auto& event : replay.events) {
+        if (event.input.restart || (event.input.start && event.frame_index != 0))
+            return reject("Only a single run is permitted.");
+    }
+    // Require every 60-frame checkpoint and the final checkpoint.
+    std::size_t index = 0;
+    for (std::uint64_t frame = 60; frame < replay.frame_count; frame += 60) {
+        if (index >= replay.checkpoints.size() ||
+            replay.checkpoints[index++].frame_count != frame)
+            return reject("Missing required checkpoint.");
+    }
+    if (index >= replay.checkpoints.size() ||
+        replay.checkpoints[index++].frame_count != replay.frame_count ||
+        index != replay.checkpoints.size())
+        return reject("Missing or extra final checkpoint.");
+    auto result = verify_runner_replay(replay);
+    if (result.success && result.final_state.status != RunStatus::crashed)
+        return reject("Run is incomplete.");
     return result;
 }
 

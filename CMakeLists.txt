@@ -59,6 +59,8 @@ else()
     )
     message(STATUS "XNO Runner target: desktop")
 
+    add_executable(xno_reward_verify runner/tools/reward_verify.cpp)
+    target_link_libraries(xno_reward_verify PRIVATE xno_runner_core)
     add_executable(xno_runner_replay_verify
         runner/tools/replay_verify.cpp
     )

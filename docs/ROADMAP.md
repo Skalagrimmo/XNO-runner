@@ -11,7 +11,7 @@
 - [x] Add a runner-specific SDL application and build orchestration.
 - [x] Add an Android application identity and Gradle/CMake target.
 - [ ] Build and run desktop target from a clean clone.
-- [ ] Build, install, and launch the first XNO Runner APK on the SM-J710F.
+- [x] Build, install, and launch the first XNO Runner APK on the SM-J710FN (user-confirmed).
 
 ## M1 — Corridor runner prototype (no blockchain)
 
@@ -46,7 +46,8 @@
 
 ## M3 — Reward-service prototype (test environment only)
 
-- [ ] Specify the run-submission API and server-side verification rules.
+- [x] Specify and implement a local test-only run-submission API and strict native verification.
+- [ ] Validate ARM64 Android traces on the server; add challenge fetching and replay submission to the APK.
 - [ ] Implement a reward ledger and duplicate-submission protection.
 - [ ] Add an explicit test-mode toggle and test payouts.
 - [ ] Keep all signing keys outside the APK.

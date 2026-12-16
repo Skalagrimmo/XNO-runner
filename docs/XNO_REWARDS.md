@@ -1,6 +1,6 @@
 # Future Nano (XNO) Reward Integration
 
-**Status:** architecture notes only. No wallet, RPC client, server, payout code, or reward pool exists in this repository yet.
+**Status:** local test-only challenge/verification server implemented in `server/`. No wallet, Nano RPC client, payout code, or reward pool exists yet. See `server/README.md`.
 
 ## 1. Principle
 

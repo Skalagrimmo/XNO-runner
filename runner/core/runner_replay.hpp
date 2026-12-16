@@ -60,6 +60,7 @@ struct RunnerReplayVerification {
     std::uint64_t expected_hash = 0;
     std::uint64_t actual_hash = 0;
     std::string error;
+    RunnerState final_state{};
 };
 
 [[nodiscard]] bool write_runner_replay(
@@ -70,7 +71,12 @@ struct RunnerReplayVerification {
 [[nodiscard]] bool read_runner_replay(
     std::istream& input,
     RunnerReplay& replay,
-    std::string* error = nullptr);
+    std::string* error = nullptr,
+    std::uint64_t max_frames = 1000000);
+
+inline constexpr std::uint64_t kRewardMaxFrames = 108000;
+[[nodiscard]] RunnerReplayVerification verify_reward_replay(
+    const RunnerReplay& replay, std::uint64_t expected_seed);
 
 [[nodiscard]] RunnerReplayVerification verify_runner_replay(
     const RunnerReplay& replay);
